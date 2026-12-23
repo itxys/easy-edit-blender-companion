@@ -21,6 +21,7 @@ point = struct.Struct("<3f")
 index = struct.Struct("<i")
 magic = 0x31424D45
 zh = (folder / "zh").exists()
+free_edition = (folder / "free").exists()
 
 
 def tr(en, cn):
@@ -116,7 +117,7 @@ def load_mesh(link, data=None, existing=None):
     obj = bpy.data.objects.new(name, mesh)
     obj["emb_session"] = link.key
     bpy.context.collection.objects.link(obj)
-    if mode == "UNIQUE":
+    if mode == "UNIQUE" and (folder / "pose.bin").exists():
         obj.matrix_world = ee.read_pose((folder / "pose.bin").read_bytes())
     obj.select_set(True)
     bpy.context.view_layer.objects.active = obj
@@ -156,13 +157,13 @@ def linked():
 
 def payload(item, obj, graph):
     evaluated = obj.evaluated_get(graph)
-    if item.mode != "UNIQUE" and not evaluated.matrix_world.is_identity:
+    if (item.mode != "UNIQUE" or free_edition) and not evaluated.matrix_world.is_identity:
         raise ValueError(tr("Apply transforms or use Edit Mode", "请应用变换或使用编辑模式"))
     try:
         data = pack(evaluated.to_mesh(preserve_all_data_layers=True, depsgraph=graph), item)
     finally:
         evaluated.to_mesh_clear()
-    if item.mode == "UNIQUE" and evaluated.matrix_world != item.start:
+    if item.mode == "UNIQUE" and not free_edition and evaluated.matrix_world != item.start:
         return b"EEP1" + ee.write_pose(evaluated.matrix_world) + data
     return data
 
@@ -408,7 +409,7 @@ def poll():
         sync_selection()
     except (OSError,ValueError,RuntimeError) as exc:
         status(str(exc),True)
-    live = bpy.context.scene.emb_live
+    live = (not free_edition) and bpy.context.scene.emb_live
     marker = folder / "live"
     if live and not state.get("conflict"):
         if not marker.exists():
@@ -485,7 +486,10 @@ class EMB_PT_Link(bpy.types.Panel):
         action = controls.row()
         action.scale_y = 1.35
         action.operator("emb.send", icon='EXPORT')
-        controls.prop(context.scene, "emb_live", text=tr("Live sync · Two-way transforms", "实时同步 · 双向变换") if mode=="UNIQUE" else tr("Live mesh updates", "实时回传网格"))
+        if free_edition:
+            ui.label(text=tr("Live & materials: Easy Edit Pro", "实时联动与贴图同步需 Easy Edit Pro"), icon='INFO')
+        else:
+            controls.prop(context.scene, "emb_live", text=tr("Live sync · Two-way transforms", "实时同步 · 双向变换") if mode=="UNIQUE" else tr("Live mesh updates", "实时回传网格"))
         if count>1:
             controls.prop(context.scene, "emb_selection", text=tr("Sync selection","同步选择"))
         ui.separator()
@@ -503,13 +507,17 @@ def header_hint(self, context):
         self.layout.label(text=tr("UE disconnected", "UE 已断开"), icon='UNLINKED')
         return
     row = self.layout.row(align=True)
-    label = tr("UE · Unique", "UE · 独立") if mode == "UNIQUE" else tr("UE · Original", "UE · 原件")
+    if free_edition:
+        label = tr("UE · Free", "UE · 免费版")
+    else:
+        label = tr("UE · Unique", "UE · 独立") if mode == "UNIQUE" else tr("UE · Original", "UE · 原件")
     if count>1:
         label = f"Easy Edit  ·  {count}"
     row.popover(panel="EMB_PT_Link", text=label, icon='ERROR' if state["error"] else 'LINKED')
     row = row.row(align=True)
     row.enabled = not state.get("conflict")
-    row.prop(context.scene, "emb_live", text=tr("Live", "实时"), toggle=True)
+    if not free_edition:
+        row.prop(context.scene, "emb_live", text=tr("Live", "实时"), toggle=True)
     row.operator("emb.send", text="", icon='EXPORT')
 
 
@@ -530,10 +538,11 @@ def focus():
 
 
 def open_session():
-    global count, links, mode, name, zh
+    global count, links, mode, name, zh, free_edition
     state.update(idle=False, due=0, conflict=None, mask=None, selection_stamp=None)
     bpy.context.scene.emb_selection=False
     zh = (folder / "zh").exists()
+    free_edition = (folder / "free").exists()
     count = int((folder / "count").read_text()) if (folder / "count").exists() else 1
     links = [Link(folder / str(i)) for i in range(count)] if count>1 else [Link(folder)]
     mode = links[0].mode

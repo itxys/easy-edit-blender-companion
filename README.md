@@ -1,8 +1,8 @@
 # Easy Edit Companion for Blender
 
-Free, open-source (**GPL-3.0-or-later**) Blender companion add-on for **Easy Edit** (Unreal Engine 5 plugin).
+Free, open-source (**GPL-3.0-or-later**) Blender companion add-on shared by both **Easy Edit Free** and **Easy Edit Pro** (Unreal Engine 5 plugins on Fab).
 
-> **Note:** This repository contains **only** the Blender-side Python bridge scripts (`easy_edit_companion`). The Unreal Engine editor plugin (**Easy Edit**) is distributed separately on Fab.
+> **Note:** This repository contains **only** the Blender-side Python bridge scripts (`easy_edit_companion`). The Unreal Engine editor plugins (**Easy Edit Free** and **[Easy Edit Pro](https://www.fab.com/listings/050c5a1a-f243-40fd-83fe-00b5106d9276)**) are distributed separately on Fab.
 
 ## Supported Versions
 
@@ -20,12 +20,12 @@ Free, open-source (**GPL-3.0-or-later**) Blender companion add-on for **Easy Edi
 Enabling the add-on automatically copies the companion scripts and license text to:
 `%LOCALAPPDATA%/EasyEdit/Companion/1`
 
-Unreal Engine's **Easy Edit** plugin automatically detects the companion from that folder—no manual path configuration required.
+Both **Easy Edit Free** and **Easy Edit Pro** automatically detect the companion from that folder—no manual path configuration or reinstall required when upgrading from Free to Pro.
 
 ## Usage
 
-- **From Unreal Engine:** Right-click any Static Mesh Actor in the viewport and choose **Easy Edit · Edit This Actor Only**, **Easy Edit · Edit Original Asset**, or **Easy Edit · Edit Selected Together**.
-- **From Blender:** In Unreal Engine enable **Tools > Easy Edit > Receive from Blender**, then open the Blender 3D Viewport sidebar (`N > Easy Edit`) and click **Send Selected to UE** or **Send Visible to UE**.
+- **From Unreal Engine (Free & Pro):** Right-click a Static Mesh Actor in the viewport and choose **Edit This Actor Only** or **Edit Original Asset**, edit in Blender, and press **Ctrl+S** to return geometry.
+- **From Blender & Live Workflows (Easy Edit Pro):** **Easy Edit Pro** listens automatically on startup (toggle anytime from the top Level Editor toolbar beside **Platforms**). Open the Blender 3D Viewport sidebar (`N > Easy Edit`), select the target UE project if multiple are open, and click **Send Selected to UE** or **Send Visible to UE** (supports Live two-way sync, multi-actor editing, lossless PBR / painted texture in-place refresh up to 8K / 1 GiB, pivot sync, UCX, LOD1–7, and Nanite).
 
 ## Uninstalling
 

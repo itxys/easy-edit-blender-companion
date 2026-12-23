@@ -99,13 +99,17 @@ channels = ("Base Color", "Roughness", "Metallic", "Normal", "AO")
 material_header = struct.Struct("<II")
 channel_header = struct.Struct("<II4f")
 material_magic = 0x31504245
+max_material_bytes = 1024 * 1024 * 1024
+max_texture_size = 8192
 
 
 def image_pixels(image, channel, component=None):
+    """Extract uncompressed BGRA8 texture pixels for a material channel."""
     import numpy as np
     x,y = image.size
-    if not x or not y or max(x,y)>4096 or image.source not in {'FILE','GENERATED'}:
-        raise ValueError("Use single images up to 4096 pixels")
+    if not x or not y or max(x,y)>max_texture_size or image.source not in {'FILE','GENERATED'}:
+        raise ValueError(tr(f"Use single images up to {max_texture_size} pixels",
+                            f"单张贴图尺寸不能超过 {max_texture_size} 像素"))
     pixels = np.empty(x*y*4, dtype=np.float32)
     image.pixels.foreach_get(pixels)
     pixels = pixels.reshape(y,x,4)[::-1]
@@ -121,10 +125,11 @@ def image_pixels(image, channel, component=None):
 
 
 def pack_materials(obj):
+    """Serialize all Principled BSDF material slots and textures into an uncompressed .pbr payload."""
     if not any(slot.material for slot in obj.material_slots):
         return None
     if len(obj.material_slots)>64:
-        raise ValueError("Material transfer supports up to 64 slots")
+        raise ValueError(tr("Material transfer supports up to 64 slots", "单物体材质槽最多支持 64 个"))
     data = bytearray(material_header.pack(material_magic,len(obj.material_slots)))
     for slot in obj.material_slots:
         mat = slot.material
@@ -155,8 +160,8 @@ def pack_materials(obj):
                 value = inp.default_value
             rgba = tuple(value) if key=="Base Color" else (float(value),)*3+(1.,)
             x,y = image.size if image else (0,0)
-            if len(data)+24+x*y*4 > 256*1024*1024:
-                raise ValueError("Material transfer exceeds 256 MiB")
+            if len(data)+24+x*y*4 > max_material_bytes:
+                raise ValueError(tr("Material transfer exceeds 1 GiB", "材质贴图总传输体积超过 1 GiB 上限"))
             data.extend(channel_header.pack(x,y,*rgba))
             if image:
                 data.extend(image_pixels(image,key,component))
@@ -164,6 +169,7 @@ def pack_materials(obj):
 
 
 def import_materials(mesh, path):
+    """Import uncompressed .pbr material channels and textures into Blender materials."""
     if not path.exists():
         return
     import numpy as np
@@ -179,7 +185,7 @@ def import_materials(mesh, path):
             shader=next(n for n in tree.nodes if n.type=='BSDF_PRINCIPLED')
             for i,key in enumerate(channels):
                 x,y,r,g,b,a=channel_header.unpack(stream.read(24))
-                if x>4096 or y>4096:
+                if x>max_texture_size or y>max_texture_size:
                     raise ValueError("Invalid texture size")
                 if key=="Base Color":
                     shader.inputs[key].default_value=(r,g,b,a)
@@ -816,7 +822,7 @@ class EE_PT_Send(bpy.types.Panel):
                 ).target = str(folder)
         else:
             ui.label(text=tr("Waiting for Unreal", "等待 UE 连接"), icon='UNLINKED')
-            ui.label(text=tr("Open UE (top toolbar > Easy Edit)", "打开 UE（顶部工具栏 > Easy Edit）"))
+            ui.label(text=tr("Requires Easy Edit Pro in UE", "需在 UE 中启用 Easy Edit Pro"))
         col = ui.column(align=True)
         col.scale_y = 1.4
         col.enabled = not pending and bool(active_folder)

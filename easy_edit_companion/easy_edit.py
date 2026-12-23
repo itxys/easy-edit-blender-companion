@@ -320,6 +320,19 @@ pending = {}
 results = {}
 automation = None
 preview = None
+preferred_target = ""
+
+
+def selected_target(targets):
+    """Resolve the active UE target folder when 1 receiver is open or the user picked one explicitly."""
+    if len(targets) == 1:
+        folder = next(iter(targets))
+        return folder, targets[folder]
+    if preferred_target:
+        for folder, label in targets.items():
+            if str(folder) == preferred_target:
+                return folder, label
+    return None, ""
 
 
 def visible_meshes(context):
@@ -628,8 +641,9 @@ class EE_OT_Send(bpy.types.Operator):
     def execute(self, context):
         global message, failure
         targets = receivers()
-        if pending or len(targets) != 1:
-            self.report({'WARNING'}, tr("Enable receiving in exactly one UE level and wait for pending sends", "请仅在一个 UE 关卡开启接收，并等待发送完成"))
+        folder, _ = selected_target(targets)
+        if pending or not folder:
+            self.report({'WARNING'}, tr("Choose a receiving UE level and wait for pending sends", "请先选择目标 UE 工程，并等待当前发送完成"))
             return {'CANCELLED'}
         objects = [o for o in visible_meshes(context) if self.all_visible or o.select_get()]
         results.clear()
@@ -667,7 +681,6 @@ class EE_OT_Send(bpy.types.Operator):
                     if obj.data["ee_master"]!=key:
                         master=obj.data["ee_master"]
                 parent=object_id(obj.parent, owners) if obj.parent in included else ""
-                folder = next(iter(targets))
                 link = live_links.get(key)
                 if link and (link.base.parent!=folder or link.uid!=obj.session_uid or link.base.with_suffix(".back").exists()):
                     raise ValueError("Stop Live before changing target")
@@ -753,6 +766,22 @@ def buttons(ui, context):
         row.operator("easy_edit.send", text=f"{label}  ·  {count}", icon=icon).all_visible = all_visible
 
 
+class EE_OT_SelectTarget(bpy.types.Operator):
+    bl_idname = "easy_edit.select_target"
+    bl_label = "Select UE Target"
+    bl_description = "Select which open Unreal Engine project receives meshes from Blender"
+    target: bpy.props.StringProperty()
+
+    def execute(self, context):
+        global preferred_target
+        preferred_target = self.target
+        for window in bpy.context.window_manager.windows:
+            for area in window.screen.areas:
+                if area.type == 'VIEW_3D':
+                    area.tag_redraw()
+        return {'FINISHED'}
+
+
 class EE_PT_Send(bpy.types.Panel):
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
@@ -766,23 +795,37 @@ class EE_PT_Send(bpy.types.Panel):
     def draw(self, context):
         ui = self.layout
         targets = receivers()
+        active_folder, active_label = selected_target(targets)
         if len(targets) == 1:
-            ui.label(text=next(iter(targets.values())), icon='LINKED')
-        elif targets:
-            ui.label(text=tr("Multiple receivers", "多个工程正在接收"), icon='ERROR')
-            ui.label(text=tr("Keep one active in UE", "请仅保留目标工程接收"))
+            ui.label(text=active_label, icon='LINKED')
+        elif len(targets) > 1:
+            if active_folder:
+                ui.label(text=active_label, icon='LINKED')
+            else:
+                ui.label(text=tr("Multiple UE projects open", "检测到多个 UE 工程"), icon='INFO')
+            box = ui.box()
+            box.label(text=tr("Choose target UE project:", "点击选择目标 UE 工程："))
+            for folder, label in sorted(targets.items(), key=lambda kv: kv[1]):
+                chosen = (folder == active_folder)
+                row = box.row()
+                row.operator(
+                    "easy_edit.select_target",
+                    text=label,
+                    icon='RADIOBUT_ON' if chosen else 'RADIOBUT_OFF',
+                    depress=chosen,
+                ).target = str(folder)
         else:
             ui.label(text=tr("Waiting for Unreal", "等待 UE 连接"), icon='UNLINKED')
-            ui.label(text=tr("UE Tools > Easy Edit > Receive", "UE 工具 > Easy Edit > 接收"))
+            ui.label(text=tr("Open UE (top toolbar > Easy Edit)", "打开 UE（顶部工具栏 > Easy Edit）"))
         col = ui.column(align=True)
         col.scale_y = 1.4
-        col.enabled = not pending and len(targets)==1
+        col.enabled = not pending and bool(active_folder)
         buttons(col, context)
         if live_links:
             ui.operator("easy_edit.stop_live",text=tr("Stop Live","停止实时同步")+f" · {len(live_links)}",icon='PAUSE')
         if automation:
             ui.operator("easy_edit.automation",text=tr("Stop local automation","停止本机自动化"),icon='CANCEL')
-        if message and (failure or len(targets)==1):
+        if message and (failure or bool(active_folder)):
             import textwrap
             for line in textwrap.wrap(message, max(20, int(context.region.width/8))):
                 ui.label(text=line, icon='ERROR' if failure else 'INFO')
@@ -801,6 +844,7 @@ def register():
     bpy.app.handlers.load_pre.append(clear_live)
     bpy.app.handlers.depsgraph_update_post.append(live_changed)
     bpy.utils.register_class(EE_OT_StopLive)
+    bpy.utils.register_class(EE_OT_SelectTarget)
     bpy.utils.register_class(EE_OT_Send)
     bpy.utils.register_class(EE_PT_Send)
     bpy.types.VIEW3D_MT_object_context_menu.append(menu)
@@ -829,3 +873,4 @@ def unregister():
     bpy.types.VIEW3D_MT_object_context_menu.remove(menu)
     bpy.utils.unregister_class(EE_PT_Send)
     bpy.utils.unregister_class(EE_OT_Send)
+    bpy.utils.unregister_class(EE_OT_SelectTarget)
